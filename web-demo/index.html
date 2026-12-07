@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>SwipeClean 手势原型</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: #000; color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+  }
+  #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+
+  /* 起始页 */
+  #start {
+    position: absolute; inset: 0; z-index: 30;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 18px; padding: 32px; text-align: center;
+    background: radial-gradient(circle at 50% 30%, #1c2233 0%, #000 70%);
+  }
+  #start h1 { font-size: 28px; margin: 0; letter-spacing: .5px; }
+  #start p { font-size: 14px; line-height: 1.7; color: #aab2c0; margin: 0; max-width: 340px; }
+  .btn {
+    border: 0; border-radius: 999px; padding: 14px 26px;
+    font-size: 16px; font-weight: 600; cursor: pointer;
+    background: #3b82f6; color: #fff;
+  }
+  .btn.ghost { background: rgba(255,255,255,.12); }
+
+  /* 舞台 */
+  #stage {
+    position: relative; flex: 1; overflow: hidden;
+    touch-action: none; user-select: none;
+  }
+  #photo {
+    width: 100%; height: 100%; object-fit: contain;
+    display: block; pointer-events: none;
+    will-change: transform;
+  }
+  #placeholder {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #667085; font-size: 15px; pointer-events: none;
+  }
+  .bar {
+    position: absolute; left: 0; right: 0; z-index: 5;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; pointer-events: none;
+  }
+  .bar.top { top: 0; padding-top: max(14px, env(safe-area-inset-top)); }
+  .bar.bottom { bottom: 0; justify-content: center; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .counter { font-size: 13px; font-weight: 600; text-shadow: 0 1px 4px #000; }
+  .favtag { font-size: 12px; color: #ffd60a; margin-top: 4px; min-height: 16px; }
+  .btnrow { display: flex; gap: 14px; pointer-events: auto; }
+  .iconbtn {
+    width: 46px; height: 46px; border-radius: 50%; border: 0;
+    background: rgba(0,0,0,.5); color: #fff; font-size: 20px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    backdrop-filter: blur(8px);
+  }
+  .iconbtn.del { color: #ff453a; }
+  .iconbtn.fav { color: #8e8e93; }
+  .iconbtn.fav.on { color: #ffd60a; }
+
+  /* 滑动方向提示 */
+  .hint {
+    position: absolute; z-index: 8; pointer-events: none;
+    padding: 8px 14px; border-radius: 999px;
+    font-size: 14px; font-weight: 700; color: #fff;
+    opacity: 0; transition: opacity .12s;
+  }
+  #hintUp { top: 70px; left: 50%; transform: translateX(-50%); background: #ff453a; }
+  #hintDown { bottom: 90px; left: 50%; transform: translateX(-50%); background: #ffb800; }
+  #hintLeft { top: 50%; right: 24px; transform: translateY(-50%); background: #3b82f6; }
+  #hintRight { top: 50%; left: 24px; transform: translateY(-50%); background: #3b82f6; }
+
+  #toast {
+    position: absolute; top: max(60px, calc(env(safe-area-inset-top) + 48px)); left: 50%;
+    transform: translateX(-50%) translateY(-10px); z-index: 20;
+    background: rgba(0,0,0,.78); border-radius: 999px; padding: 9px 18px;
+    font-size: 13px; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* 删除确认 */
+  #confirm {
+    position: absolute; inset: 0; z-index: 25; display: none;
+    align-items: center; justify-content: center; background: rgba(0,0,0,.6);
+  }
+  #confirm.show { display: flex; }
+  .dialog {
+    width: min(300px, 84vw); background: #1c1c1e; border-radius: 18px;
+    padding: 20px; text-align: center;
+  }
+  .dialog h3 { margin: 0 0 8px; font-size: 17px; }
+  .dialog p { margin: 0 0 18px; font-size: 13px; color: #aab2c0; line-height: 1.6; }
+  .dialog .actions { display: flex; gap: 10px; }
+  .dialog .actions button { flex: 1; }
+  .danger { background: #ff453a !important; }
+
+  #tip {
+    position: absolute; bottom: 4px; left: 0; right: 0; z-index: 4;
+    text-align: center; font-size: 10px; color: #5b6472; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="placeholder">还没有照片，点下面「选择照片」导入</div>
+    <img id="photo" alt="">
+    <div id="hintUp" class="hint">上滑删除</div>
+    <div id="hintDown" class="hint">下滑收藏</div>
+    <div id="hintLeft" class="hint">下一张 →</div>
+    <div id="hintRight" class="hint">← 上一张</div>
+
+    <div class="bar top">
+      <div>
+        <div class="counter" id="counter">0 / 0</div>
+        <div class="favtag" id="favtag"></div>
+      </div>
+      <button class="iconbtn" id="pickTop" title="选择照片">＋</button>
+    </div>
+
+    <div class="bar bottom">
+      <div class="btnrow">
+        <button class="iconbtn" id="prev" title="上一张">‹</button>
+        <button class="iconbtn del" id="del" title="删除">🗑</button>
+        <button class="iconbtn fav" id="fav" title="收藏">♡</button>
+        <button class="iconbtn" id="next" title="下一张">›</button>
+      </div>
+    </div>
+
+    <div id="toast"></div>
+
+    <div id="confirm">
+      <div class="dialog">
+        <h3>删除这张照片？</h3>
+        <p>原型中只会从当前列表移除，不会改动系统相册。</p>
+        <div class="actions">
+          <button class="btn ghost" id="cancelDel">取消</button>
+          <button class="btn danger" id="okDel">删除</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="tip">浏览器原型 · 不会修改 iPhone 系统相册</div>
+  </div>
+
+  <div id="start">
+    <h1>SwipeClean</h1>
+    <p>上滑删除 · 下滑收藏 · 左右滑动切换<br>选择几张照片，马上体验手势交互。</p>
+    <button class="btn" id="pickStart">选择照片</button>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+  </div>
+</div>
+
+<script>
+(function () {
+  const THRESH = 80;
+  const stage = document.getElementById('stage');
+  const photo = document.getElementById('photo');
+  const placeholder = document.getElementById('placeholder');
+  const counter = document.getElementById('counter');
+  const favtag = document.getElementById('favtag');
+  const favBtn = document.getElementById('fav');
+  const toastEl = document.getElementById('toast');
+  const confirmEl = document.getElementById('confirm');
+  const hints = {
+    up: document.getElementById('hintUp'),
+    down: document.getElementById('hintDown'),
+    left: document.getElementById('hintLeft'),
+    right: document.getElementById('hintRight')
+  };
+  const fileInput = document.getElementById('file');
+  const start = document.getElementById('start');
+
+  let photos = [];
+  let idx = 0;
+  let dragging = false;
+  let startPt = { x: 0, y: 0 };
+  let drag = { x: 0, y: 0 };
+
+  function openPicker() { fileInput.click(); }
+  document.getElementById('pickStart').addEventListener('click', openPicker);
+  document.getElementById('pickTop').addEventListener('click', openPicker);
+
+  fileInput.addEventListener('change', function () {
+    photos.forEach(p => URL.revokeObjectURL(p.url));
+    photos = Array.from(fileInput.files).map(f => ({ url: URL.createObjectURL(f), fav: false }));
+    idx = 0;
+    start.style.display = 'none';
+    render();
+    if (photos.length) showToast('已导入 ' + photos.length + ' 张照片');
+  });
+
+  function render() {
+    if (!photos.length) {
+      photo.removeAttribute('src');
+      placeholder.style.display = 'flex';
+      counter.textContent = '0 / 0';
+      favtag.textContent = '';
+      return;
+    }
+    placeholder.style.display = 'none';
+    const p = photos[idx];
+    photo.src = p.url;
+    counter.textContent = '第 ' + (idx + 1) + ' / ' + photos.length + ' 张';
+    favtag.textContent = p.fav ? '♥ 已收藏' : '';
+    favBtn.textContent = p.fav ? '♥' : '♡';
+    favBtn.classList.toggle('on', p.fav);
+  }
+
+  function applyTransform() {
+    const d = Math.hypot(drag.x, drag.y);
+    const s = 1 - Math.min(d / 3000, 0.08);
+    photo.style.transform = 'translate(' + drag.x + 'px,' + drag.y + 'px) scale(' + s + ')';
+    photo.style.transition = dragging ? 'none' : 'transform .22s cubic-bezier(.2,.8,.2,1)';
+  }
+
+  function updateHints() {
+    const T = THRESH;
+    hints.up.style.opacity = Math.min(Math.max(0, -drag.y) / T, 1);
+    hints.down.style.opacity = Math.min(Math.max(0, drag.y) / T, 1);
+    hints.left.style.opacity = Math.min(Math.max(0, -drag.x) / T, 1);
+    hints.right.style.opacity = Math.min(Math.max(0, drag.x) / T, 1);
+  }
+
+  function clearHints() {
+    Object.values(hints).forEach(h => h.style.opacity = 0);
+  }
+
+  let toastTimer;
+  function showToast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1400);
+  }
+
+  function move(delta) {
+    if (!photos.length) return;
+    const target = idx + delta;
+    if (target < 0 || target >= photos.length) {
+      showToast(delta > 0 ? '已经是最后一张' : '已经是第一张');
+      return;
+    }
+    idx = target;
+    render();
+  }
+
+  function toggleFav() {
+    if (!photos.length) return;
+    const p = photos[idx];
+    p.fav = !p.fav;
+    showToast(p.fav ? '已收藏' : '已取消收藏');
+    render();
+  }
+
+  function deleteCurrent() {
+    if (!photos.length) return;
+    const p = photos[idx];
+    URL.revokeObjectURL(p.url);
+    photos.splice(idx, 1);
+    if (idx >= photos.length) idx = Math.max(0, photos.length - 1);
+    showToast('已删除');
+    render();
+  }
+
+  stage.addEventListener('pointerdown', function (e) {
+    if (!photos.length || confirmEl.classList.contains('show')) return;
+    dragging = true;
+    startPt = { x: e.clientX, y: e.clientY };
+    drag = { x: 0, y: 0 };
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+
+  stage.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    e.preventDefault();
+    drag = { x: e.clientX - startPt.x, y: e.clientY - startPt.y };
+    applyTransform();
+    updateHints();
+  });
+
+  function endDrag() {
+    if (!dragging) return;
+    dragging = false;
+    const x = drag.x, y = drag.y;
+    drag = { x: 0, y: 0 };
+    applyTransform();
+    clearHints();
+    const ax = Math.abs(x), ay = Math.abs(y);
+    if (Math.max(ax, ay) < THRESH) return;
+    if (ay > ax) {
+      if (y < 0) confirmEl.classList.add('show');
+      else toggleFav();
+    } else {
+      x < 0 ? move(1) : move(-1);
+    }
+  }
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+
+  document.getElementById('prev').addEventListener('click', () => move(-1));
+  document.getElementById('next').addEventListener('click', () => move(1));
+  document.getElementById('del').addEventListener('click', () => confirmEl.classList.add('show'));
+  favBtn.addEventListener('click', toggleFav);
+  document.getElementById('cancelDel').addEventListener('click', () => confirmEl.classList.remove('show'));
+  document.getElementById('okDel').addEventListener('click', () => {
+    confirmEl.classList.remove('show');
+    deleteCurrent();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') move(-1);
+    if (e.key === 'ArrowRight') move(1);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
